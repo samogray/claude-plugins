@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Add the `migration-review` plugin. It reviews SQL migrations for data loss, locks and missing RLS with static rules and a read-only Claude review, and has a reusable CI workflow.
+- Add the `ci-triage` plugin. It explains failed CI jobs from trimmed, redacted logs and posts one PR comment from a reusable CI workflow.
+
 ## [0.2.0] - 2026-11-29
 
 First public release of the `release-notes` plugin. It drafts changelog sections from git history and automates release PRs, tags and GitHub Releases.

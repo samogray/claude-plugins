@@ -5,7 +5,7 @@
     "url": "https://github.com/samogray"
   },
   "metadata": {
-    "description": "Claude Code plugins for everyday product work: release notes, changelogs, and more."
+    "description": "Claude Code plugins for everyday product work: release notes, changelogs, migration review and CI triage."
   },
   "plugins": [
     {
@@ -15,6 +15,22 @@
       "version": "0.2.0",
       "category": "productivity",
       "keywords": ["release-notes", "changelog", "git", "keep-a-changelog"]
+    },
+    {
+      "name": "migration-review",
+      "source": "./plugins/migration-review",
+      "description": "Review SQL migrations (Drizzle, Supabase, Postgres) for data loss, locks and missing RLS. Static rules plus a read-only Claude review, locally and in CI.",
+      "version": "0.1.0",
+      "category": "development",
+      "keywords": ["migrations", "drizzle", "supabase", "postgres", "rls", "ci"]
+    },
+    {
+      "name": "ci-triage",
+      "source": "./plugins/ci-triage",
+      "description": "Explain why CI failed: root cause, file and line, whether the PR caused it, and the fix. Locally and as a GitHub Actions job.",
+      "version": "0.1.0",
+      "category": "development",
+      "keywords": ["ci", "github-actions", "debugging", "logs", "triage"]
     }
   ]
 }

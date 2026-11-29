@@ -5,6 +5,8 @@ A Claude Code plugin marketplace by [@samogray](https://github.com/samogray).
 | Plugin                                       | What it does                                                             |
 | -------------------------------------------- | ------------------------------------------------------------------------ |
 | [`release-notes`](plugins/release-notes)     | Release notes and CHANGELOG entries from git history, in suggest mode    |
+| [`migration-review`](plugins/migration-review) | Review SQL migrations for data loss, locks and missing RLS, locally and in CI |
+| [`ci-triage`](plugins/ci-triage)             | Explain why CI failed: root cause, file and line, and the fix            |
 
 More plugins will be added to `plugins/` and listed in `.claude-plugin/marketplace.json`.
 
@@ -229,6 +231,125 @@ not run again for it. A tag you push by hand still uses `release-on-tag`.
 | Secrets via env       | `ANTHROPIC_API_KEY` from env / GitHub Secrets; `.env` is in `.gitignore`; locally `claude auth login` works too                    |
 
 Offline tests (no API key needed): `cd plugins/release-notes/sdk && npm test`.
+
+---
+
+## migration-review
+
+Finds migration risks that tests do not catch. Read-only: no file edits, no database
+access, no migration commands.
+
+```text
+/plugin install migration-review@samogray-plugins
+/migration-review:migration-review                 # migrations changed against origin/main
+/migration-review:migration-review --base develop
+```
+
+### How it works
+
+1. Lists the `.sql` files changed between the merge-base of `--base` and `--head`.
+   Default globs: `**/drizzle/**/*.sql`, `**/migrations/**/*.sql`.
+2. Runs the **static rules**. They need no API key and run even if Claude fails.
+3. Runs Claude with read-only tools (`git diff/show/log`, `Read`, `Grep`, `Glob`) and
+   `outputFormat: json_schema`. Claude adds context findings (a dropped column that the
+   code still uses, a missing expand/contract step, lock risks) and rollback notes.
+4. Computes the verdict from all findings: `blocking`, `needs-attention` or `safe`.
+
+| Static rule                    | Severity |
+| ------------------------------ | -------- |
+| `edited-applied-migration`     | blocker  |
+| `drop-table`, `drop-column`, `truncate` | blocker |
+| `table-without-rls` (new table in `public`, Supabase) | blocker |
+| `alter-column-type`, `rename`, `set-not-null`, `add-not-null-without-default` | warning |
+| `drop-other`, `permissive-rls-policy`, `journal-mismatch` (Drizzle) | warning |
+| `index-without-concurrently` (existing tables only) | info |
+
+The rules check only new files (`A`). A changed base migration gets
+`edited-applied-migration`, and its old SQL is not checked again.
+
+### CI
+
+```yaml
+on:
+  pull_request:
+    paths: ["**/drizzle/**", "**/migrations/**"]
+jobs:
+  migrations:
+    uses: samogray/claude-plugins/.github/workflows/migration-review.yml@main
+    permissions: { contents: read, pull-requests: write }
+    with:
+      fail-on: blocker   # none (default) | blocker | warning
+      # globs: "db/migrations/*.sql"
+      # rls: false       # not a Supabase project
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+| Job       | Token                               | What it does                                        |
+| --------- | ----------------------------------- | --------------------------------------------------- |
+| `review`  | `contents: read` + Anthropic key    | Builds `report.json` and `comment.md`, applies `fail-on` |
+| `comment` | `pull-requests: write`, no key      | Creates or updates one PR comment (`<!-- migration-review -->`) |
+
+Without `ANTHROPIC_API_KEY` (for example, PRs from forks) only the static rules run.
+PRs from forks get no comment, only the job summary.
+
+Script: `cd plugins/migration-review/sdk && npm ci && npm run migration-review -- --help`.
+Exit codes: `0` ok, `1` error, `5` the verdict reached `--fail-on`.
+
+---
+
+## ci-triage
+
+Explains failed CI jobs in a PR comment. Read-only: no file edits, no re-runs, no pushes.
+
+```text
+/plugin install ci-triage@samogray-plugins
+/ci-triage:ci-triage               # latest failed run of the current branch
+/ci-triage:ci-triage 1234567890    # a run ID
+```
+
+### How it works
+
+1. Downloads the logs of the failed jobs in the current run (`actions: read`).
+2. Strips ANSI codes and timestamps. Keeps the lines around errors and the end of each log.
+   **Redacts** database URLs with passwords, JWTs (Supabase keys), `sk-ant-`, `ghp_`,
+   AWS and Slack tokens, and `password=`/`token=` values.
+3. Runs Claude with read-only tools. Claude finds the first real error, opens the code,
+   and compares it with the diff to set `related_to_diff`.
+4. Without Claude (no key or a failure) the comment lists the error lines only.
+
+### CI
+
+Add it as the last job of the workflow that it explains:
+
+```yaml
+jobs:
+  build: ...
+  test: ...
+  triage:
+    needs: [build, test]
+    if: failure()
+    uses: samogray/claude-plugins/.github/workflows/ci-triage.yml@main
+    permissions: { contents: read, actions: read, pull-requests: write }
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+| Job       | Token                                          | What it does                                  |
+| --------- | ---------------------------------------------- | --------------------------------------------- |
+| `triage`  | `contents: read`, `actions: read` + Anthropic key | Downloads, trims and redacts logs; builds `report.json` and `comment.md` |
+| `comment` | `pull-requests: write`, no key                 | Creates or updates one PR comment (`<!-- ci-triage -->`) |
+
+Limits:
+
+- The logs go to the Anthropic API after redaction. Redaction is pattern-based, so do not
+  print secrets in CI logs.
+- `if: failure()` runs it only inside the same workflow. It does not see other workflows.
+- When CI passes later, the old comment stays. It shows the head commit it explains.
+
+Script: `cd plugins/ci-triage/sdk && npm ci && npm run ci-triage -- --help`.
+Locally: `gh run view <id> --log-failed > logs/run.log`, then `--logs-dir logs`.
+Exit codes: `0` ok, `1` error, `4` no failed job logs.
 
 ## License
 

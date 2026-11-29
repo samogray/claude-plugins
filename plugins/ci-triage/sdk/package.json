@@ -1,0 +1,25 @@
+{
+  "name": "@samogray/ci-triage-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CI failure triage: trimmed logs + Claude Agent SDK, read-only.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "ci-triage": "tsx src/ci-triage.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.332",
+    "ajv": "^8.20.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

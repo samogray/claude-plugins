@@ -1,0 +1,13 @@
+{
+  "name": "ci-triage",
+  "version": "0.1.0",
+  "description": "Explain why a CI run failed: the root cause, the file and line, whether the PR caused it, and the fix. Reads trimmed, redacted logs with read-only tools.",
+  "author": {
+    "name": "samogray",
+    "url": "https://github.com/samogray"
+  },
+  "homepage": "https://github.com/samogray/claude-plugins/tree/main/plugins/ci-triage",
+  "repository": "https://github.com/samogray/claude-plugins",
+  "license": "MIT",
+  "keywords": ["ci", "github-actions", "debugging", "logs", "triage"]
+}

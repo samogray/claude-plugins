@@ -1,0 +1,162 @@
+# Review the SQL migrations of a pull request.
+# Static rules run without an API key. With ANTHROPIC_API_KEY, Claude (Agent SDK,
+# read-only tools) adds context findings and rollback notes. No database access.
+#
+# Jobs and tokens:
+#   review   contents: read (+ Anthropic key)   builds report.json and comment.md
+#   comment  pull-requests: write, no key        creates or updates one PR comment
+#
+# Use it from another repo:
+#
+#   on:
+#     pull_request:
+#       paths: ["**/drizzle/**", "**/migrations/**"]
+#   jobs:
+#     migrations:
+#       uses: samogray/claude-plugins/.github/workflows/migration-review.yml@main
+#       permissions: { contents: read, pull-requests: write }
+#       with: { fail-on: blocker }
+#       secrets:
+#         ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+name: Migration review
+
+on:
+  workflow_call:
+    inputs:
+      globs:
+        description: "Migration globs, comma or newline separated (empty: **/drizzle/**/*.sql, **/migrations/**/*.sql)"
+        type: string
+        required: false
+        default: ""
+      fail-on:
+        description: "none | blocker | warning"
+        type: string
+        required: false
+        default: none
+      rls:
+        description: "Check Supabase RLS on new public tables"
+        type: boolean
+        required: false
+        default: true
+      max-turns: { type: number, required: false, default: 10 }
+      model: { type: string, required: false, default: "" }
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      verdict: ${{ steps.review.outputs.verdict }}
+      count: ${{ steps.review.outputs.count }}
+    steps:
+      - name: Check out the pull request head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0 # the base commit is needed for the merge-base
+          persist-credentials: false
+
+      - name: Check out the plugin tools
+        uses: actions/checkout@v4
+        with:
+          repository: samogray/claude-plugins
+          path: .ci-tools
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: .ci-tools/plugins/migration-review/sdk/package-lock.json
+
+      - name: Install SDK script
+        working-directory: .ci-tools/plugins/migration-review/sdk
+        run: npm ci
+
+      - name: Review migrations
+        id: review
+        env:
+          # Only from GitHub Secrets. Empty for PRs from forks: then static rules only.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GLOBS: ${{ inputs.globs }}
+          RLS: ${{ inputs.rls }}
+          MAX_TURNS: ${{ inputs.max-turns }}
+          MODEL: ${{ inputs.model }}
+        run: |
+          out=migration-review
+          mkdir -p "$out"
+          args=(--repo "$GITHUB_WORKSPACE" --base "$BASE_SHA" --head HEAD
+                --max-turns "$MAX_TURNS" --comment-out "$out/comment.md")
+          if [ -n "$GLOBS" ]; then args+=(--glob "$GLOBS"); fi
+          if [ "$RLS" = "false" ]; then args+=(--no-rls); fi
+          if [ -n "$MODEL" ]; then args+=(--model "$MODEL"); fi
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice::ANTHROPIC_API_KEY is not set: static rules only."
+            args+=(--static-only)
+          fi
+          npx --prefix .ci-tools/plugins/migration-review/sdk \
+            tsx .ci-tools/plugins/migration-review/sdk/src/migration-review.ts "${args[@]}" > "$out/report.json"
+          echo "verdict=$(jq -r .verdict "$out/report.json")" >> "$GITHUB_OUTPUT"
+          echo "count=$(jq '.files | length' "$out/report.json")" >> "$GITHUB_OUTPUT"
+          cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: migration-review
+          path: migration-review/
+
+      - name: Fail on verdict
+        if: inputs.fail-on != 'none'
+        env:
+          VERDICT: ${{ steps.review.outputs.verdict }}
+          FAIL_ON: ${{ inputs.fail-on }}
+        run: |
+          if [ "$FAIL_ON" = "blocker" ] && [ "$VERDICT" = "blocking" ]; then
+            echo "::error::Migration review found blockers. See the PR comment or the job summary."
+            exit 1
+          fi
+          if [ "$FAIL_ON" = "warning" ] && [ "$VERDICT" != "safe" ]; then
+            echo "::error::Migration review found warnings or blockers (verdict: $VERDICT)."
+            exit 1
+          fi
+
+  comment:
+    needs: review
+    # Runs after a failed verdict too. Skipped for PRs from forks (read-only token)
+    # and for PRs without migrations.
+    if: >-
+      always() && needs.review.outputs.verdict != '' && needs.review.outputs.count != '0' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Check out the comment script
+        uses: actions/checkout@v4
+        with:
+          repository: samogray/claude-plugins
+          path: .ci-tools
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: migration-review
+          path: migration-review
+
+      - name: Create or update the PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: bash .ci-tools/scripts/upsert-comment.sh '<!-- migration-review -->' migration-review/comment.md

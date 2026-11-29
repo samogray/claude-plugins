@@ -6,3 +6,4 @@ release.patch
 release-notes.json
 .release-notes-tool/
 .DS_Store
+.ci-tools/
