@@ -6,10 +6,14 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
+Two new plugins for CI: `migration-review` checks SQL migrations before merge, and `ci-triage` explains failed CI jobs. Both run locally and as reusable GitHub Actions workflows.
+
 ### Added
 
-- Add the `migration-review` plugin. It reviews SQL migrations for data loss, locks and missing RLS with static rules and a read-only Claude review, and has a reusable CI workflow.
-- Add the `ci-triage` plugin. It explains failed CI jobs from trimmed, redacted logs and posts one PR comment from a reusable CI workflow.
+- Add the `migration-review` plugin. It reviews SQL migrations for data loss, locks and missing RLS with static rules and a read-only Claude review, and has a reusable CI workflow. (00515db)
+- Add the `ci-triage` plugin. It explains failed CI jobs from trimmed, redacted logs and posts one PR comment from a reusable CI workflow. (00515db)
 
 ## [0.2.0] - 2026-11-29
 
