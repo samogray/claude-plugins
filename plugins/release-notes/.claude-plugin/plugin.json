@@ -1,6 +1,6 @@
 {
   "name": "release-notes",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Generate release notes and CHANGELOG entries from git history between the last tag and HEAD, in suggest mode (never commits or pushes).",
   "author": {
     "name": "samogray",

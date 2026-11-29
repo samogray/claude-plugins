@@ -76,6 +76,11 @@ Short summary for users.
 - Fix login redirect loop on Safari (0f1e2d3)
 ```
 
+If the file ends with a list of link references (`[1.0.0]: https://...`), add one for
+the new version on top of that list, pointing to the tag's release page:
+`[1.5.0]: https://github.com/<owner>/<repo>/releases/tag/v1.5.0`. Never point it at
+`commits/main`. If the file has no link list, do not add one.
+
 Only these `###` headings are allowed: Breaking changes, Added, Changed, Deprecated,
 Removed, Fixed, Security. Leave out empty sections. If the file does not exist,
 create it with a `# Changelog` title first.

@@ -6,7 +6,8 @@ in your working tree and never commits, tags or pushes, so you review the diff f
 
 Contents:
 
-- `commands/release-notes.md`: the `/release-notes:release-notes [version]` command
+- `commands/release-notes.md`: `/release-notes:release-notes [version]`, draft only (suggest mode)
+- `commands/release-pr.md`: `/release-notes:release-pr [version]`, opens a release PR with the changelog
 - `skills/release-notes/`: the skill with the rules and the JSON schema
 - `agents/changelog-reviewer.md`: a read-only reviewer agent
 - `hooks/`: a `PostToolUse` hook that lints `CHANGELOG*.md` after edits
