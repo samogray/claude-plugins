@@ -1,0 +1,17 @@
+{
+  "description": "Lint CHANGELOG files after Claude edits them, so release notes stay in Keep a Changelog format.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|MultiEdit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/lint-changelog.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

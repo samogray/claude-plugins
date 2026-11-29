@@ -1,0 +1,101 @@
+# Release notes pipeline in suggest mode.
+# Generates a CHANGELOG section with Claude (Agent SDK), validates it, and
+# uploads `release.patch` as an artifact. It never commits, tags or pushes.
+#
+# Use it in this repo (Run workflow) or from any other repo:
+#
+#   jobs:
+#     notes:
+#       uses: samogray/claude-plugins/.github/workflows/release-notes.yml@main
+#       with: { changelog: docs/CHANGELOG.md }
+#       secrets:
+#         ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+name: Release notes (suggest)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, e.g. 1.2.0 (empty: Claude suggests by SemVer)"
+        required: false
+      changelog:
+        description: "Changelog path"
+        default: docs/CHANGELOG.md
+  workflow_call:
+    inputs:
+      version: { type: string, required: false }
+      changelog: { type: string, required: false, default: docs/CHANGELOG.md }
+      lang: { type: string, required: false, default: en }
+      max-turns: { type: number, required: false, default: 8 }
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: true
+
+permissions:
+  contents: read # read-only: the job cannot push
+
+jobs:
+  release-notes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the project
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history and tags for git log <tag>..HEAD
+          persist-credentials: false
+
+      - name: Check out the plugin tools
+        uses: actions/checkout@v4
+        with:
+          repository: samogray/claude-plugins
+          path: .release-notes-tool
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: .release-notes-tool/plugins/release-notes/sdk/package-lock.json
+
+      - name: Install SDK script
+        working-directory: .release-notes-tool/plugins/release-notes/sdk
+        run: npm ci
+
+      - name: Generate release notes
+        env:
+          # Only from GitHub Secrets. Never hardcode it or commit a .env file.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          VERSION: ${{ inputs.version }}
+          CHANGELOG: ${{ inputs.changelog || 'docs/CHANGELOG.md' }}
+          LANG_CODE: ${{ inputs.lang || 'en' }}
+          MAX_TURNS: ${{ inputs.max-turns || 8 }}
+        run: |
+          args=(--repo "$GITHUB_WORKSPACE" --changelog "$CHANGELOG" --lang "$LANG_CODE" --max-turns "$MAX_TURNS")
+          if [ -n "$VERSION" ]; then args+=(--version "$VERSION"); fi
+          npx --prefix .release-notes-tool/plugins/release-notes/sdk \
+            tsx .release-notes-tool/plugins/release-notes/sdk/src/release-notes.ts "${args[@]}" > release-notes.json
+
+      - name: Build and check the patch
+        env:
+          CHANGELOG: ${{ inputs.changelog || 'docs/CHANGELOG.md' }}
+        run: |
+          git diff -- "$CHANGELOG" > release.patch
+          bash .release-notes-tool/scripts/check-patch.sh release.patch
+          {
+            echo "## Suggested release notes"
+            echo
+            echo "Download the **release-notes** artifact, then: \`git apply release.patch\`"
+            echo
+            echo '```diff'
+            cat release.patch
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload suggestion
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: |
+            release.patch
+            release-notes.json

@@ -1,0 +1,35 @@
+# Checks without secrets: plugin manifests, TypeScript, offline tests.
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: plugins/release-notes/sdk/package-lock.json
+      - name: Validate plugin and marketplace
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude plugin validate .
+          claude plugin validate ./plugins/release-notes
+      - name: Typecheck and test the SDK script
+        working-directory: plugins/release-notes/sdk
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+      - name: Lint this repo's changelog with the plugin hook
+        run: |
+          echo '{"tool_input":{"file_path":"docs/CHANGELOG.md"}}' | node plugins/release-notes/hooks/lint-changelog.mjs

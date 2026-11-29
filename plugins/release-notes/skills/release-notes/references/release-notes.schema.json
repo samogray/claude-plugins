@@ -1,0 +1,71 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/samogray/claude-plugins/release-notes.schema.json",
+  "title": "ReleaseNotes",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "date", "summary", "changes", "breaking_changes", "skipped_commits"],
+  "properties": {
+    "version": {
+      "type": "string",
+      "description": "Semantic version of the new release, without a leading v.",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(-[0-9A-Za-z.-]+)?$"
+    },
+    "date": {
+      "type": "string",
+      "description": "Release date in YYYY-MM-DD.",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "summary": {
+      "type": "string",
+      "description": "One or two sentences for end users about what this release brings.",
+      "minLength": 10,
+      "maxLength": 400
+    },
+    "changes": {
+      "type": "array",
+      "description": "User-facing changes, one entry per change (several commits may share one entry).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "description", "commits"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["added", "changed", "deprecated", "removed", "fixed", "security"]
+          },
+          "description": {
+            "type": "string",
+            "description": "One line in plain language, written for users, not developers.",
+            "minLength": 3,
+            "maxLength": 300
+          },
+          "commits": {
+            "type": "array",
+            "description": "Short SHAs (7+ characters) of the commits behind this change.",
+            "minItems": 1,
+            "items": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" }
+          }
+        }
+      }
+    },
+    "breaking_changes": {
+      "type": "array",
+      "description": "Changes that need action from users when upgrading. Empty if none.",
+      "items": { "type": "string", "minLength": 3 }
+    },
+    "skipped_commits": {
+      "type": "array",
+      "description": "Commits left out of the notes on purpose (chore, CI, refactor without user impact, merge).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sha", "reason"],
+        "properties": {
+          "sha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+          "reason": { "type": "string", "minLength": 3 }
+        }
+      }
+    }
+  }
+}

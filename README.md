@@ -1,0 +1,153 @@
+# claude-plugins
+
+A Claude Code plugin marketplace by [@samogray](https://github.com/samogray).
+
+| Plugin                                       | What it does                                                             |
+| -------------------------------------------- | ------------------------------------------------------------------------ |
+| [`release-notes`](plugins/release-notes)     | Release notes and CHANGELOG entries from git history, in suggest mode    |
+
+More plugins will be added to `plugins/` and listed in `.claude-plugin/marketplace.json`.
+
+---
+
+## Purpose
+
+Writing release notes for every release of a SaaS product is slow and easy to get
+wrong: someone reads `git log` by hand, forgets a fix, mixes internal chores with
+user-facing changes, and the CHANGELOG drifts from the real history. The
+`release-notes` plugin reads the commits since the last tag, groups them into
+Keep a Changelog sections in plain user language, checks that no commit is lost,
+and leaves the result as an uncommitted change for review, so a release note takes
+minutes and never ships without a human looking at it.
+
+## Install
+
+In a Claude Code session:
+
+```text
+/plugin marketplace add samogray/claude-plugins
+/plugin install release-notes@samogray-plugins
+```
+
+From a terminal, instead of the second command:
+
+```bash
+claude plugin install release-notes@samogray-plugins
+```
+
+Local check before publishing (from a clone of this repo):
+
+```bash
+claude plugin validate ./plugins/release-notes   # the plugin
+claude plugin validate .                          # the marketplace
+claude --plugin-dir ./plugins/release-notes       # run Claude Code with the local plugin
+```
+
+## Commands
+
+| Command                                                   | What it does                                                                                                   |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `/release-notes:release-notes [version] [--from <tag>] [--changelog <path>]` | Drafts notes for `<last tag>..HEAD`, edits the changelog, asks the `changelog-reviewer` agent to check it, shows the diff. Never commits or pushes. |
+
+Examples:
+
+```text
+/release-notes:release-notes                       # range from last tag, version by SemVer
+/release-notes:release-notes 2.0.0                 # force the version
+/release-notes:release-notes --from v1.3.0         # custom start of range
+/release-notes:release-notes 1.4.1 --changelog CHANGELOG.md
+```
+
+The command can only run read-only git commands (`git log`, `git show`, `git describe`,
+`git diff`, `git status`) plus file edits; `git commit`, `git push` and `git tag` are not
+in its `allowed-tools`.
+
+## Skills
+
+| Skill           | Triggers                                                                                                                                                       | What it knows                                                                                                                                      |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `release-notes` | "release notes", "changelog entry", "what's new", "prepare a release", "bump the version", "оновити CHANGELOG", "що нового", "реліз" | Range detection, Conventional Commits → Keep a Changelog mapping, SemVer bump rules, user-facing wording, the [JSON schema](plugins/release-notes/skills/release-notes/references/release-notes.schema.json) of a release |
+
+Extra component, an **agent**:
+
+| Agent                | When it is used                                                       | Tools (read-only)                                    |
+| -------------------- | --------------------------------------------------------------------- | ---------------------------------------------------- |
+| `changelog-reviewer` | After a draft, called by the command or by you ("review my changelog") | `Read`, `Grep`, `Glob`, `git log/show/describe/diff` |
+
+It reports missing commits, wrong SHAs, missed breaking changes, a wrong SemVer bump and
+unclear wording.
+
+## Hooks
+
+| Hook             | Event         | Matcher                     | Condition                                                         | Effect                                                                                                                                |
+| ---------------- | ------------- | --------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `lint-changelog` | `PostToolUse` | `Edit\|MultiEdit\|Write`    | The edited file name matches `CHANGELOG*.md` (any folder); other files are ignored | Checks Keep a Changelog format: `# Changelog` title, `## [x.y.z] - YYYY-MM-DD` headings, newest first, no duplicate versions, only allowed `###` sections. On a problem it exits with code 2, so Claude sees the errors and fixes the file. |
+
+The same lint runs inside the SDK script before it writes the file.
+
+---
+
+## SDK script: release notes pipeline
+
+[`plugins/release-notes/sdk/src/release-notes.ts`](plugins/release-notes/sdk/src/release-notes.ts)
+runs Claude Code through `@anthropic-ai/claude-agent-sdk` (TypeScript) without a chat:
+
+1. Finds the range `<last tag>..HEAD` and lists the commits.
+2. Calls `query()` with read-only tools (`Bash(git log:*)`, `Bash(git show:*)`, `Read`, ...),
+   `permissionMode: "dontAsk"`, **`maxTurns: 8`** (allowed 6 to 12, anything else is
+   rejected), and `outputFormat: { type: "json_schema", schema }`.
+3. Validates the answer again with Ajv against the same schema and checks **commit
+   coverage**: every commit must be in a change or in `skipped_commits`, and every SHA
+   must be in the range.
+4. Renders the section, lints it, and edits `docs/CHANGELOG.md` in the working tree.
+   **Suggest mode:** no commit, no tag, no push.
+
+```bash
+cd plugins/release-notes/sdk && npm ci
+# local auth: `claude auth login` (Pro/Max/Team) or ANTHROPIC_API_KEY in your shell env
+npm run release-notes -- --repo ~/projects/ai-blog --changelog docs/CHANGELOG.md --max-turns 8
+
+# the suggestion
+cd ~/projects/ai-blog
+git diff > release.patch
+/path/to/claude-plugins/scripts/check-patch.sh release.patch   # git apply in a fresh worktree
+```
+
+Options: `--from`, `--to`, `--version`, `--date`, `--lang uk`, `--model`, `--dry-run`,
+`--input-json <file>` (replay without Claude). Run with `--help` for all.
+Output: JSON on stdout, logs on stderr. Exit codes: `0` ok, `1` error,
+`2` schema validation failed, `3` commit coverage failed, `4` nothing to release.
+
+### CI (GitHub Actions)
+
+[`.github/workflows/release-notes.yml`](.github/workflows/release-notes.yml) runs the script
+with `ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}` (GitHub Secrets only, never in
+YAML, `.env` or code), builds `release.patch`, proves it applies in a separate worktree,
+and uploads it as an artifact. The job has `contents: read`, so it cannot push.
+
+Use it from another project:
+
+```yaml
+jobs:
+  notes:
+    uses: samogray/claude-plugins/.github/workflows/release-notes.yml@main
+    with:
+      changelog: docs/CHANGELOG.md
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+### Acceptance checks
+
+| Check                 | Where                                                                                                                             |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Schema validation     | `outputFormat: json_schema` in the SDK call + `validateAgainstSchema()` (Ajv) after it; exit code 2 on failure                    |
+| Manual apply works    | Only the working tree changes; `scripts/check-patch.sh` and `test/patch.test.ts` run `git apply` in another worktree              |
+| `--max-turns` capped  | `maxTurns: args.maxTurns`, default 8, `parseArgs` rejects values outside 6 to 12                                                  |
+| Secrets via env       | `ANTHROPIC_API_KEY` from env / GitHub Secrets; `.env` is in `.gitignore`; locally `claude auth login` works too                    |
+
+Offline tests (no API key needed): `cd plugins/release-notes/sdk && npm test`.
+
+## License
+
+MIT

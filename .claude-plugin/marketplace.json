@@ -1,0 +1,20 @@
+{
+  "name": "samogray-plugins",
+  "owner": {
+    "name": "samogray",
+    "url": "https://github.com/samogray"
+  },
+  "metadata": {
+    "description": "Claude Code plugins for everyday product work: release notes, changelogs, and more."
+  },
+  "plugins": [
+    {
+      "name": "release-notes",
+      "source": "./plugins/release-notes",
+      "description": "Generate release notes and CHANGELOG entries from git history, in suggest mode (never commits or pushes).",
+      "version": "0.1.0",
+      "category": "productivity",
+      "keywords": ["release-notes", "changelog", "git", "keep-a-changelog"]
+    }
+  ]
+}
