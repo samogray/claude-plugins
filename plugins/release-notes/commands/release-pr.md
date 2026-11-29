@@ -34,7 +34,8 @@ Stop and explain at the first failed check. Do not try to fix the repo state you
    find it first with the **release-notes** skill (step 3) on `origin/<base>`, then
    create the branch.
 3. **Notes.** Use the **release-notes** skill: range, classify every commit, version,
-   wording. Edit only the changelog file.
+   wording. Edit only the changelog file. Entries already under `## [Unreleased]` move
+   into the new version (the skill explains how).
 4. **Tag link.** If the changelog has link references at the bottom
    (`[1.0.0]: https://...`), add `[<version>]: <repo url>/releases/tag/v<version>` on top
    of that list. Take the repo URL from `gh repo view --json url --jq .url`. Do not add a

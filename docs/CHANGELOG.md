@@ -15,6 +15,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Fix entries under `[Unreleased]` staying behind or showing up twice. The skill now moves them into the new version.
 - Fix the new section going below the link list at the end of a changelog.
 - Fix `release-on-tag` failing when the changelog already has the version. It now publishes that section.
 - Fix the commit range when `--to` is a tag. The range now starts at the previous tag, not at the same tag.
