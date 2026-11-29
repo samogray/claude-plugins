@@ -114,7 +114,7 @@ git diff > release.patch
 ```
 
 Options: `--from`, `--to`, `--version`, `--date`, `--lang uk`, `--model`, `--dry-run`,
-`--input-json <file>` (replay without Claude). Run with `--help` for all.
+`--input-json <file>` (replay without Claude), `--notes-out <file>` (GitHub Release body). Run with `--help` for all.
 Output: JSON on stdout, logs on stderr. Exit codes: `0` ok, `1` error,
 `2` schema validation failed, `3` commit coverage failed, `4` nothing to release.
 
@@ -136,6 +136,49 @@ jobs:
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
+
+### Release on tag (automatic)
+
+[`.github/workflows/release-on-tag.yml`](.github/workflows/release-on-tag.yml) runs when you
+push a tag `vX.Y.Z` (or `vX.Y.Z-pre`):
+
+| Job         | Token                              | What it does                                                                        |
+| ----------- | ---------------------------------- | ----------------------------------------------------------------------------------- |
+| `generate`  | `contents: read` + Anthropic key   | Drafts notes for `<previous tag>..<tag>`, runs all checks, uploads the notes        |
+| `publish`   | `contents: write`, no Anthropic key | Creates the GitHub Release with the notes, or updates it if it exists              |
+| `changelog` | `contents: write`, `pull-requests: write` | Opens a PR `docs: changelog for vX.Y.Z`. CI does not push to the default branch |
+
+```bash
+git tag v1.2.0 && git push origin v1.2.0
+```
+
+To build the release again, run the workflow by hand with the tag name.
+
+Use it from another project:
+
+```yaml
+on:
+  push:
+    tags: ["v*.*.*"]
+jobs:
+  release:
+    uses: samogray/claude-plugins/.github/workflows/release-on-tag.yml@main
+    permissions: { contents: write, pull-requests: write }
+    with:
+      changelog: docs/CHANGELOG.md
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+Setup in the repository settings:
+
+1. Add the secret `ANTHROPIC_API_KEY`.
+2. Turn on "Allow GitHub Actions to create and approve pull requests" (Settings → Actions → General).
+
+Limits:
+
+- The changelog at the tag must not have a section for this version yet. Otherwise `generate` fails.
+- A PR opened with `GITHUB_TOKEN` does not start other workflows. Close and open the PR again to run CI on it.
 
 ### Acceptance checks
 
