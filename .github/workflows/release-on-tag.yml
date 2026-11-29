@@ -7,6 +7,8 @@
 #                  Write token, no Anthropic key.
 #   3. changelog - opens a PR that adds the section to the changelog.
 #                  CI never pushes to the default branch.
+# If the changelog at the tag already has the version (a merged release PR from
+# /release-notes:release-pr), steps 1 and 3 are skipped and that section is published.
 #
 # Use it from another repo:
 #
@@ -68,6 +70,7 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       prerelease: ${{ steps.tag.outputs.prerelease }}
+      from-changelog: ${{ steps.existing.outputs.found }}
     steps:
       - name: Check the tag name
         id: tag
@@ -93,17 +96,36 @@ jobs:
           path: .release-notes-tool
           persist-credentials: false
 
+      - name: Use the changelog section if it is already there
+        id: existing
+        # A release PR (/release-notes:release-pr) already merged the section:
+        # publish it as is. No Claude call and no second changelog PR.
+        run: |
+          out="$RUNNER_TEMP/release"
+          mkdir -p "$out"
+          if [ -f "$CHANGELOG" ] && node .release-notes-tool/plugins/release-notes/scripts/changelog-section.mjs \
+               "$CHANGELOG" "$TAG" > "$out/notes.md"; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "Using the $TAG section from $CHANGELOG"
+          else
+            rm -f "$out/notes.md"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-node@v4
+        if: steps.existing.outputs.found != 'true'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: .release-notes-tool/plugins/release-notes/sdk/package-lock.json
 
       - name: Install SDK script
+        if: steps.existing.outputs.found != 'true'
         working-directory: .release-notes-tool/plugins/release-notes/sdk
         run: npm ci
 
       - name: Generate release notes
+        if: steps.existing.outputs.found != 'true'
         env:
           # Only from GitHub Secrets. Never hardcode it or commit a .env file.
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -164,7 +186,7 @@ jobs:
 
   changelog:
     needs: [generate, publish]
-    if: ${{ inputs.changelog-pr != false }}
+    if: ${{ inputs.changelog-pr != false && needs.generate.outputs.from-changelog != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

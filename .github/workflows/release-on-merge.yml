@@ -1,0 +1,98 @@
+# Tag and release when a release PR is merged.
+#
+# /release-notes:release-pr opens a PR from release/vX.Y.Z with the changelog
+# section. When that PR is merged, this workflow:
+#   - reads the vX.Y.Z section from the changelog on the merge commit,
+#   - creates the tag vX.Y.Z on the merge commit and the GitHub Release with
+#     that section as its notes (gh release create --target).
+# No Claude call and no API key: the notes were already reviewed in the PR.
+# The tag is set after the merge, so squash and rebase merges are safe too.
+# A tag made with GITHUB_TOKEN does not start other workflows, so
+# release-on-tag does not run a second time for it.
+#
+# Use it from another repo:
+#
+#   on:
+#     pull_request:
+#       types: [closed]
+#   jobs:
+#     release:
+#       if: github.event.pull_request.merged && startsWith(github.event.pull_request.head.ref, 'release/v')
+#       uses: samogray/claude-plugins/.github/workflows/release-on-merge.yml@main
+#       permissions: { contents: write }
+#       with: { changelog: docs/CHANGELOG.md }
+name: Release on merge
+
+on:
+  pull_request:
+    types: [closed]
+  workflow_call:
+    inputs:
+      changelog: { type: string, required: false, default: docs/CHANGELOG.md }
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'release/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the tag and the release; nothing else
+    env:
+      CHANGELOG: ${{ inputs.changelog || 'docs/CHANGELOG.md' }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Version from the branch name
+        id: v
+        run: |
+          tag="${HEAD_REF#release/}"
+          if ! [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Branch '$HEAD_REF' is not release/vX.Y.Z" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [[ "$tag" == *-* ]]; then echo "prerelease=true"; else echo "prerelease=false"; fi >> "$GITHUB_OUTPUT"
+
+      - name: Check out the merge commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.MERGE_SHA }}
+          persist-credentials: false
+
+      - name: Check out the plugin tools
+        uses: actions/checkout@v4
+        with:
+          repository: samogray/claude-plugins
+          path: .release-notes-tool
+          persist-credentials: false
+
+      - name: Read the changelog section
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          node .release-notes-tool/plugins/release-notes/scripts/changelog-section.mjs \
+            "$CHANGELOG" "$TAG" > "$RUNNER_TEMP/notes.md"
+          { echo "## Release notes for $TAG"; echo; cat "$RUNNER_TEMP/notes.md"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create the tag and the GitHub Release
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+          PRERELEASE: ${{ steps.v.outputs.prerelease }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::warning::Release $TAG already exists. Not changing it."
+            exit 0
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            echo "::error::Tag $TAG already exists without a release. Create the release by hand or delete the tag." >&2
+            exit 1
+          fi
+          flags=(--target "$MERGE_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md")
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" "${flags[@]}"
+          echo "Created tag and release $TAG on $MERGE_SHA"

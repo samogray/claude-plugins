@@ -120,8 +120,12 @@ export function insertSection(existing: string | null, section: string, version:
   }
   const lines = text.replace(/\s*$/, "").split("\n");
   const unreleased = lines.findIndex((l) => /^## \[Unreleased\]/i.test(l));
+  // The new section goes above the first version, or above the link reference
+  // list at the bottom ("[1.0.0]: https://..."), or at the end.
   const firstVersion = lines.findIndex(
-    (l, i) => i > unreleased && l.startsWith("## ") && !/^## \[Unreleased\]/i.test(l),
+    (l, i) =>
+      i > unreleased &&
+      ((l.startsWith("## ") && !/^## \[Unreleased\]/i.test(l)) || /^\[[^\]]+\]:\s*\S+/.test(l)),
   );
   const at = firstVersion === -1 ? lines.length : firstVersion;
 

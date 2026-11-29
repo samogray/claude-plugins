@@ -48,6 +48,7 @@ claude --plugin-dir ./plugins/release-notes       # run Claude Code with the loc
 | Command                                                   | What it does                                                                                                   |
 | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `/release-notes:release-notes [version] [--from <tag>] [--changelog <path>]` | Drafts notes for `<last tag>..HEAD`, edits the changelog, asks the `changelog-reviewer` agent to check it, shows the diff. Never commits or pushes. |
+| `/release-notes:release-pr [version] [--from <tag>] [--changelog <path>] [--base <branch>]` | One step to a release PR: creates `release/vX.Y.Z` from the base branch, writes and reviews the section, adds the tag link, runs the project's `format` script, commits only the changelog, pushes the branch and opens the PR with the notes as its body. Never tags, merges or pushes the base branch. |
 
 Examples:
 
@@ -58,9 +59,17 @@ Examples:
 /release-notes:release-notes 1.4.1 --changelog CHANGELOG.md
 ```
 
-The command can only run read-only git commands (`git log`, `git show`, `git describe`,
+```text
+/release-notes:release-pr                          # version by SemVer, PR into the default branch
+/release-notes:release-pr 0.2.0                    # PR "Release v0.2.0" from release/v0.2.0
+/release-notes:release-pr 1.0.0 --base develop
+```
+
+`/release-notes:release-notes` can only run read-only git commands (`git log`, `git show`, `git describe`,
 `git diff`, `git status`) plus file edits; `git commit`, `git push` and `git tag` are not
-in its `allowed-tools`.
+in its `allowed-tools`. `/release-notes:release-pr` can also `git commit`, push only a `release/*` branch
+and run `gh pr create`; `git tag`, `gh pr merge` and pushes to other branches are not in
+its `allowed-tools`.
 
 ## Skills
 
@@ -177,8 +186,38 @@ Setup in the repository settings:
 
 Limits:
 
-- The changelog at the tag must not have a section for this version yet. Otherwise `generate` fails.
+- If the changelog at the tag already has this version (a merged release PR), the workflow
+  publishes that section as is: no Claude call and no changelog PR.
 - A PR opened with `GITHUB_TOKEN` does not start other workflows. Close and open the PR again to run CI on it.
+
+### Release PR flow (recommended)
+
+The full release with one command and one merge:
+
+1. `/release-notes:release-pr 0.2.0` in Claude Code opens the PR `Release v0.2.0` with the
+   changelog section.
+2. You review and merge the PR (merge, squash or rebase, any is fine).
+3. [`.github/workflows/release-on-merge.yml`](.github/workflows/release-on-merge.yml) sees a
+   merged `release/vX.Y.Z` branch, creates the tag `v0.2.0` on the merge commit and the
+   GitHub Release with the section from the changelog. No API key is needed for this step.
+
+Use it from another project (`.github/workflows/release-on-merge.yml` there):
+
+```yaml
+on:
+  pull_request:
+    types: [closed]
+jobs:
+  release:
+    if: github.event.pull_request.merged && startsWith(github.event.pull_request.head.ref, 'release/v')
+    uses: samogray/claude-plugins/.github/workflows/release-on-merge.yml@main
+    permissions: { contents: write }
+    with:
+      changelog: docs/CHANGELOG.md
+```
+
+A tag created with `GITHUB_TOKEN` does not start other workflows, so `release-on-tag` does
+not run again for it. A tag you push by hand still uses `release-on-tag`.
 
 ### Acceptance checks
 

@@ -90,3 +90,24 @@ test("release body drops the version heading and keeps the sections", () => {
 test("parseArgs reads --notes-out", () => {
   assert.equal(parseArgs(["--notes-out", "notes.md"]).notesOut, "notes.md");
 });
+
+test("insert goes above the link reference list", () => {
+  const old = "# Changelog\n\n## [Unreleased]\n\n[Unreleased]: https://github.com/o/r/compare/v1.0.0...HEAD\n";
+  const out = insertSection(old, renderSection(notes), notes.version);
+  assert.ok(out.indexOf("## [1.1.0]") < out.indexOf("[Unreleased]: https"));
+});
+
+test("changelog-section extracts one version body", async () => {
+  // @ts-expect-error: plain JS module
+  const { extractSection } = await import("../../scripts/changelog-section.mjs");
+  const text = insertSection(
+    "# Changelog\n\n## [Unreleased]\n\n## [1.0.0] - 2026-10-01\n\nOld.\n\n[1.1.0]: https://x/releases/tag/v1.1.0\n",
+    renderSection(notes),
+    "1.1.0",
+  );
+  const body: string = extractSection(text, "v1.1.0");
+  assert.match(body, /^Dark theme and a faster post list\./);
+  assert.match(body, /### Fixed/);
+  assert.doesNotMatch(body, /Old\.|## \[|releases\/tag/);
+  assert.equal(extractSection(text, "9.9.9"), undefined);
+});
