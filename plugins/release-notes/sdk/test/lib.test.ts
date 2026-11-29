@@ -5,6 +5,7 @@ import {
   checkCommitCoverage,
   insertSection,
   parseArgs,
+  renderReleaseBody,
   renderSection,
   validateAgainstSchema,
   type ReleaseNotes,
@@ -76,4 +77,16 @@ test("max turns must be capped 6..12", () => {
   assert.equal(parseArgs(["--max-turns", "10"]).maxTurns, 10);
   assert.throws(() => parseArgs(["--max-turns", "50"]), /6 to 12/);
   assert.throws(() => parseArgs(["--changelog", "../x.md"]), /inside/);
+});
+
+test("release body drops the version heading and keeps the sections", () => {
+  const body = renderReleaseBody(notes);
+  assert.ok(!body.includes("## [1.1.0]"), body);
+  assert.ok(body.startsWith("Dark theme and a faster post list."), body);
+  assert.match(body, /### Added\n\n- Add dark theme toggle \(aaaaaaa\)/);
+  assert.match(body, /### Fixed/);
+});
+
+test("parseArgs reads --notes-out", () => {
+  assert.equal(parseArgs(["--notes-out", "notes.md"]).notesOut, "notes.md");
 });

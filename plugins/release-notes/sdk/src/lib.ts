@@ -92,6 +92,13 @@ export function renderSection(notes: ReleaseNotes): string {
   return out.join("\n");
 }
 
+/** Body for a GitHub Release: the changelog section without its version heading. */
+export function renderReleaseBody(notes: ReleaseNotes): string {
+  const lines = renderSection(notes).split("\n").slice(1);
+  while (lines.length > 0 && lines[0].trim() === "") lines.shift();
+  return lines.join("\n").replace(/\s*$/, "") + "\n";
+}
+
 const NEW_FILE_HEADER = `# Changelog
 
 All notable changes to this project are documented in this file.
@@ -142,6 +149,7 @@ export interface Args {
   dryRun: boolean;
   allowDirty: boolean;
   inputJson?: string;
+  notesOut?: string;
 }
 
 export const MAX_TURNS_MIN = 6;
@@ -177,6 +185,7 @@ export function parseArgs(argv: string[], today = new Date()): Args {
       case "--max-turns": args.maxTurns = Number(value()); break;
       case "--model": args.model = value(); break;
       case "--input-json": args.inputJson = value(); break;
+      case "--notes-out": args.notesOut = value(); break;
       case "--dry-run": args.dryRun = true; break;
       case "--allow-dirty": args.allowDirty = true; break;
       case "-h":
@@ -209,7 +218,8 @@ in the working tree. Suggest mode: never commits, tags or pushes.
 Options:
   --repo <path>        Repository to read (default: current directory)
   --changelog <path>   Changelog file inside the repo (default: docs/CHANGELOG.md)
-  --from <ref>         Start of range (default: last tag, or the whole history)
+  --from <ref>         Start of range (default: the last tag before --to, or the
+                       whole history; if --to is a tag, the tag before it)
   --to <ref>           End of range (default: HEAD)
   --version <x.y.z>    Version to use (default: Claude suggests by SemVer)
   --date <YYYY-MM-DD>  Release date (default: today, UTC)
@@ -219,6 +229,7 @@ Options:
   --dry-run            Print the JSON and the section, do not edit files
   --allow-dirty        Run even if the changelog has uncommitted changes
   --input-json <file>  Skip Claude and use this JSON (for tests and replays)
+  --notes-out <file>   Also write the section body (no heading) for a GitHub Release
 
 Output: the validated JSON on stdout, logs on stderr.
 Exit codes: 0 ok, 1 error, 2 schema validation failed, 3 commit coverage failed,

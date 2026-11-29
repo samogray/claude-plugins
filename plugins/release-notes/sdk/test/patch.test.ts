@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,4 +74,44 @@ test("suggest mode: edits the working tree only, patch applies cleanly", () => {
   const bad = spawnSync(tsx, [cli, "--repo", repo, "--input-json", json], { encoding: "utf8" });
   assert.equal(bad.status, 3, bad.stderr);
   assert.equal(sh(repo, "git", "status", "--porcelain"), "");
+});
+
+test("tag build: range starts at the previous tag, release body is written", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rn-tag-"));
+  const repo = join(dir, "repo");
+  mkdirSync(join(repo, "docs"), { recursive: true });
+  sh(repo, "git", "init", "-q", "-b", "main");
+  sh(repo, "git", "config", "user.email", "test@example.com");
+  sh(repo, "git", "config", "user.name", "Test");
+  writeFileSync(join(repo, "docs/CHANGELOG.md"), "# Changelog\n\n## [Unreleased]\n");
+  sh(repo, "git", "add", ".");
+  sh(repo, "git", "commit", "-q", "-m", "chore: init");
+  sh(repo, "git", "tag", "v1.0.0");
+  writeFileSync(join(repo, "a.txt"), "a");
+  sh(repo, "git", "add", ".");
+  sh(repo, "git", "commit", "-q", "-m", "fix: login redirect");
+  sh(repo, "git", "tag", "v1.0.1"); // CI runs on this tag: HEAD == v1.0.1
+  const fix = sh(repo, "git", "log", "-1", "--format=%h");
+
+  const json = join(dir, "notes.json");
+  writeFileSync(json, JSON.stringify({
+    version: "1.0.1",
+    date: "2026-11-29",
+    summary: "Login works again.",
+    changes: [{ type: "fixed", description: "Fix login redirect loop", commits: [fix] }],
+    breaking_changes: [],
+    skipped_commits: [],
+  }));
+  const notesOut = join(dir, "notes.md");
+
+  const run = spawnSync(
+    tsx,
+    [cli, "--repo", repo, "--to", "v1.0.1", "--version", "v1.0.1", "--input-json", json, "--notes-out", notesOut],
+    { encoding: "utf8" },
+  );
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stderr, /range v1\.0\.0\.\.v1\.0\.1: 1 commit/);
+  const body = readFileSync(notesOut, "utf8");
+  assert.ok(body.startsWith("Login works again."), body);
+  assert.match(body, /### Fixed\n\n- Fix login redirect loop/);
 });

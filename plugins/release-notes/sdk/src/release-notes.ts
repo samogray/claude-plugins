@@ -19,6 +19,7 @@ import {
   checkCommitCoverage,
   insertSection,
   parseArgs,
+  renderReleaseBody,
   renderSection,
   validateAgainstSchema,
   type Args,
@@ -44,12 +45,26 @@ function git(repo: string, ...args: string[]): string {
   return execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
 }
 
-function lastTag(repo: string, to: string): string | undefined {
+function tryGit(repo: string, ...args: string[]): string | undefined {
   try {
-    return git(repo, "describe", "--tags", "--abbrev=0", to);
+    return execFileSync("git", ["-C", repo, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
   } catch {
-    return undefined; // no tags yet
+    return undefined;
   }
+}
+
+/**
+ * The tag before `to`. On a tag build `to` is the new tag itself, so
+ * `git describe <to>` would return it and the range would be empty.
+ * In that case start from the parent commit.
+ */
+function lastTag(repo: string, to: string): string | undefined {
+  const isTagged = tryGit(repo, "describe", "--tags", "--exact-match", to) !== undefined;
+  const base = isTagged ? `${to}^` : to;
+  return tryGit(repo, "describe", "--tags", "--abbrev=0", base); // undefined: no earlier tag
 }
 
 function listCommits(repo: string, range: string): Commit[] {
@@ -183,6 +198,11 @@ async function main(): Promise<void> {
   const problems: string[] = lintChangelog(updated);
   if (problems.length > 0) {
     throw new ExitError(`Changelog lint failed:\n- ${problems.join("\n- ")}`, 1);
+  }
+
+  if (args.notesOut) {
+    writeFileSync(resolve(args.notesOut), renderReleaseBody(notes));
+    log(`wrote release body to ${args.notesOut}`);
   }
 
   if (args.dryRun) {
