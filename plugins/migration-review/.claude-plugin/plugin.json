@@ -1,0 +1,13 @@
+{
+  "name": "migration-review",
+  "version": "0.1.0",
+  "description": "Review SQL migrations (Drizzle, Supabase, Postgres) in a PR for data loss, lock risks and missing RLS. Static rules plus a read-only Claude review; no database access.",
+  "author": {
+    "name": "samogray",
+    "url": "https://github.com/samogray"
+  },
+  "homepage": "https://github.com/samogray/claude-plugins/tree/main/plugins/migration-review",
+  "repository": "https://github.com/samogray/claude-plugins",
+  "license": "MIT",
+  "keywords": ["migrations", "drizzle", "supabase", "postgres", "rls", "code-review", "ci"]
+}

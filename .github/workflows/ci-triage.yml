@@ -1,0 +1,154 @@
+# Explain failed CI jobs. Call it as the last job of your CI workflow with
+# `if: failure()`. It downloads the logs of the failed jobs in this run, trims and
+# redacts them, and asks Claude (Agent SDK, read-only tools) for the root cause.
+# Without ANTHROPIC_API_KEY it reports only the error lines.
+#
+# Jobs and tokens:
+#   triage   contents: read, actions: read (+ Anthropic key)   builds report.json and comment.md
+#   comment  pull-requests: write, no key                      creates or updates one PR comment
+#
+# Use it from another repo (in the same workflow as the jobs it explains):
+#
+#   jobs:
+#     build: ...
+#     test: ...
+#     triage:
+#       needs: [build, test]
+#       if: failure()
+#       uses: samogray/claude-plugins/.github/workflows/ci-triage.yml@main
+#       permissions: { contents: read, actions: read, pull-requests: write }
+#       secrets:
+#         ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+name: CI triage
+
+on:
+  workflow_call:
+    inputs:
+      max-turns: { type: number, required: false, default: 8 }
+      model: { type: string, required: false, default: "" }
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      ready: ${{ steps.triage.outputs.ready }}
+    steps:
+      - name: Check out the tested commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0 # the base commit is needed for the diff
+          persist-credentials: false
+
+      - name: Check out the plugin tools
+        uses: actions/checkout@v4
+        with:
+          repository: samogray/claude-plugins
+          path: .ci-tools
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: .ci-tools/plugins/ci-triage/sdk/package-lock.json
+
+      - name: Install SDK script
+        working-directory: .ci-tools/plugins/ci-triage/sdk
+        run: npm ci
+
+      - name: Download failed job logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          logs="$RUNNER_TEMP/ci-logs"
+          mkdir -p "$logs"
+          gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" --paginate \
+            --jq '[.jobs[] | select(.conclusion == "failure")
+                   | {id, name, html_url, failed_steps: [.steps[]? | select(.conclusion == "failure") | .name]}]' \
+            | jq -s 'add // []' > "$logs/jobs.json"
+          echo "Failed jobs: $(jq -r 'map(.name) | join(", ")' "$logs/jobs.json")"
+          for id in $(jq -r '.[].id' "$logs/jobs.json"); do
+            gh api "repos/$REPO/actions/jobs/$id/logs" > "$logs/$id.log" \
+              || echo "::warning::Could not download the log of job $id."
+          done
+
+      - name: Triage
+        id: triage
+        env:
+          # Only from GitHub Secrets. Empty for PRs from forks: then error lines only.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          MAX_TURNS: ${{ inputs.max-turns }}
+          MODEL: ${{ inputs.model }}
+        run: |
+          out=ci-triage
+          mkdir -p "$out"
+          args=(--repo "$GITHUB_WORKSPACE" --logs-dir "$RUNNER_TEMP/ci-logs" --head HEAD
+                --max-turns "$MAX_TURNS" --repo-url "$REPO_URL" --comment-out "$out/comment.md")
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then args+=(--base "$BASE"); fi
+          if [ -n "$MODEL" ]; then args+=(--model "$MODEL"); fi
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice::ANTHROPIC_API_KEY is not set: error lines only."
+            args+=(--no-claude)
+          fi
+          code=0
+          npx --prefix .ci-tools/plugins/ci-triage/sdk \
+            tsx .ci-tools/plugins/ci-triage/sdk/src/ci-triage.ts "${args[@]}" > "$out/report.json" || code=$?
+          if [ "$code" = 4 ]; then
+            echo "::notice::No failed job logs in this run. Nothing to triage."
+            exit 0
+          fi
+          if [ "$code" != 0 ]; then exit "$code"; fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        if: steps.triage.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-triage
+          path: ci-triage/
+
+  comment:
+    needs: triage
+    # Only for PRs from this repository: PRs from forks get a read-only token.
+    if: >-
+      needs.triage.outputs.ready == 'true' && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Check out the comment script
+        uses: actions/checkout@v4
+        with:
+          repository: samogray/claude-plugins
+          path: .ci-tools
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-triage
+          path: ci-triage
+
+      - name: Create or update the PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: bash .ci-tools/scripts/upsert-comment.sh '<!-- ci-triage -->' ci-triage/comment.md

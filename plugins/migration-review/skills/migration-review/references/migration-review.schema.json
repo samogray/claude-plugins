@@ -1,0 +1,45 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Migration review (Claude answer)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "migrations"],
+  "properties": {
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "One to three sentences about the overall risk."
+    },
+    "migrations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "findings", "rollback_notes"],
+        "properties": {
+          "file": { "type": "string", "minLength": 1 },
+          "rollback_notes": {
+            "type": "string",
+            "description": "How to undo the migration by hand, and whether data is lost."
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["rule", "severity", "line", "summary", "why", "suggestion"],
+              "properties": {
+                "rule": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+                "severity": { "enum": ["blocker", "warning", "info"] },
+                "line": { "type": ["integer", "null"], "minimum": 1 },
+                "summary": { "type": "string", "minLength": 1 },
+                "why": { "type": "string", "minLength": 1 },
+                "suggestion": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

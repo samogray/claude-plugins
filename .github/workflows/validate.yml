@@ -18,18 +18,21 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: plugins/release-notes/sdk/package-lock.json
+          cache-dependency-path: plugins/*/sdk/package-lock.json
       - name: Validate plugin and marketplace
         run: |
           npm install -g @anthropic-ai/claude-code
           claude plugin validate .
-          claude plugin validate ./plugins/release-notes
-      - name: Typecheck and test the SDK script
-        working-directory: plugins/release-notes/sdk
+          for p in plugins/*/; do claude plugin validate "./$p"; done
+      - name: Typecheck and test the SDK scripts
         run: |
-          npm ci
-          npm run typecheck
-          npm test
+          for sdk in plugins/*/sdk; do
+            echo "::group::$sdk"
+            (cd "$sdk" && npm ci && npm run typecheck && npm test)
+            echo "::endgroup::"
+          done
+      - name: Check the shell scripts
+        run: for f in scripts/*.sh; do bash -n "$f"; done
       - name: Lint this repo's changelog with the plugin hook
         run: |
           echo '{"tool_input":{"file_path":"docs/CHANGELOG.md"}}' | node plugins/release-notes/hooks/lint-changelog.mjs
