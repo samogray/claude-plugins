@@ -76,6 +76,10 @@ Short summary for users.
 - Fix login redirect loop on Safari (0f1e2d3)
 ```
 
+If `## [Unreleased]` already has entries (written by hand during development), move
+them into the new version section, merge them with the entries from the commits (no
+duplicates: one entry per change), and leave `## [Unreleased]` empty.
+
 If the file ends with a list of link references (`[1.0.0]: https://...`), add one for
 the new version on top of that list, pointing to the tag's release page:
 `[1.5.0]: https://github.com/<owner>/<repo>/releases/tag/v1.5.0`. Never point it at
